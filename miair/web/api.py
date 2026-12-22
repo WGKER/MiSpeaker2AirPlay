@@ -71,8 +71,8 @@ def create_web_app(config: Config, app_instance) -> web.Application:
             "proxy_enabled": config.proxy_enabled,
             "auto_play_on_set_uri": config.auto_play_on_set_uri,
             "mi_did": config.mi_did,
-            "has_account": bool(config.account or config.cookie),
-            "cookie": config.cookie,
+            "has_account": bool(config.account and getattr(config.account, "token", None)),
+            # "cookie": config.cookie,
             "dlna_running": app_instance.dlna_running,
             "renderers_count": len(app_instance.renderers),
             # 实验性功能
