@@ -44,10 +44,14 @@ class AuthManager:
         try:
             # miservice 会自动：加载已有 refresh_token / 扫码 / 账号密码登录
             await self.account.login("micoapi")
+            self.mina_service = MiNAService(self.account)
+            self.miio_service = MiIOService(self.account)
             self._logged_in = True
             log.info("小米账号登录成功（miservice 托管凭证）")
         except Exception as e:
             self._logged_in = False
+            self.mina_service = None
+            self.miio_service = None
             err_msg = str(e)
             err_code = self._extract_error_code(err_msg)
             if err_code == "87001" or "captcha" in err_msg.lower():
@@ -66,9 +70,6 @@ class AuthManager:
                     loop.call_later(5, _restart_process)
                 except RuntimeError:
                     _restart_process()
-
-        self.mina_service = MiNAService(self.account)
-        self.miio_service = MiIOService(self.account)
 
     async def ensure_login(self):
         """保证可用，miservice 内部会自动尝试刷新 token"""
@@ -90,7 +91,6 @@ class AuthManager:
             return devices or []
         except Exception as e:
             log.warning(f"设备列表请求异常：{e}")
-            # 这里交给 MiAccount 下次调用自动刷新；如果刷新失败，下一次 ensure_login 会重新登录
             await self.close()
             await self.login()
             if not self._logged_in:
@@ -121,7 +121,7 @@ class AuthManager:
                 )
 
     def is_logged_in(self) -> bool:
-        return self._logged_in
+        return self._logged_in and self.account is not None
 
     async def close(self):
         if self.session and not self.session.closed:
