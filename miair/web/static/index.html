@@ -844,16 +844,6 @@
             color: var(--accent);
             text-decoration: underline;
         }
-
-        .text-link {
-            color: var(--accent);
-            text-decoration: none;
-            font-weight: 500;
-        }
-
-        .text-link:hover {
-            text-decoration: underline;
-        }
     </style>
 </head>
 
@@ -876,7 +866,7 @@
                             <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
                             <circle cx="12" cy="7" r="4"></circle>
                         </svg>
-                        管理账号
+                        账号状态
                     </button>
                 </div>
             </div>
@@ -1020,36 +1010,37 @@
         </div>
     </div>
 
-    <!-- Account Modal -->
+    <!-- Account Status Modal -->
     <div class="modal-overlay" id="modal-account">
         <div class="modal">
             <div class="modal-header">
-                <div class="modal-title">管理小米账号</div>
-                <div class="modal-desc">通过 Cookie 登录以发现设备</div>
+                <div class="modal-title">小米账号状态</div>
+                <div class="modal-desc">登录凭证由 miservice 托管，自动刷新，无需手工填写 Cookie</div>
             </div>
 
-            <div class="form-group">
-                <label class="form-label">userId</label>
-                <input type="text" class="form-input" id="input-userId" placeholder="通常是一串数字">
-            </div>
-
-            <div class="form-group">
-                <label class="form-label">passToken</label>
-                <input type="password" class="form-input" id="input-passToken" placeholder="登录生成的访问令牌">
+            <div class="section" style="margin-bottom: 0;">
+                <div class="toggle-row">
+                    <div class="toggle-info">
+                        <div class="toggle-title" id="account-state-title">正在读取...</div>
+                        <div class="toggle-desc" id="account-state-desc">正在获取登录状态</div>
+                    </div>
+                    <span class="speaker-status" id="account-state-badge">-</span>
+                </div>
             </div>
 
             <div class="help-block">
-                打开 <a href="https://account.xiaomi.com" class="text-link" target="_blank">account.xiaomi.com</a> 并登录，按下
-                F12 进入开发人员工具 → 选择 应用程序 (Application) → Cookies，即可找到
-                <code>userId</code> 与 <code>passToken</code>。
+                <b>扫码登录</b>：首次启动或凭证失效时，请查看容器日志，找到登录二维码（或二维码链接），用米家 App 扫码授权。<br><br>
+                <b>账号密码登录</b>：在配置文件中填写小米账号与密码后重启容器，首次登录成功后凭证会写入
+                <code>mi_token_home</code> 目录并自动续期；请确保该目录已做持久化挂载，否则容器重建后需要重新登录。<br><br>
+                若长时间显示未登录，通常是小米侧风控或 <code>refresh_token</code> 被吊销，需要重新扫码授权。
             </div>
 
             <div class="tip" id="tip-account"></div>
 
             <div class="modal-footer">
-                <button class="btn btn-secondary" onclick="closeAccountModal()">取消</button>
-                <button class="btn btn-primary" id="btn-login" onclick="loginXiaomi()">
-                    登录
+                <button class="btn btn-secondary" onclick="closeAccountModal()">关闭</button>
+                <button class="btn btn-primary" id="btn-refresh-account" onclick="refreshAccountState()">
+                    刷新状态
                 </button>
             </div>
         </div>
@@ -1101,8 +1092,9 @@
                 } else if (!data.has_account && withDeviceList) {
                     document.getElementById('device-list').innerHTML = `
                         <div style="text-align:center; padding:40px;">
-                            <p style="color:var(--text-muted); font-size:14px; margin-bottom:16px;">请先配置小米账号以发现设备</p>
-                            <button class="btn btn-primary" onclick="openAccountModal()">配置账号</button>
+                            <p style="color:var(--text-muted); font-size:14px; margin-bottom:8px;">未检测到有效登录，无法获取设备</p>
+                            <p style="color:var(--text-muted); font-size:12px; margin-bottom:16px;">请查看容器日志获取登录二维码，用米家 App 扫码授权</p>
+                            <button class="btn btn-secondary" onclick="openAccountModal()">查看账号状态</button>
                         </div>
                     `;
                 }
@@ -1114,12 +1106,6 @@
         }
 
         function loadFormData(data) {
-            if (data.cookie) {
-                const uid = data.cookie.match(/userId=([^;]+)/);
-                const ptk = data.cookie.match(/passToken=([^;]+)/);
-                if (uid) document.getElementById('input-userId').value = uid[1];
-                if (ptk) document.getElementById('input-passToken').value = ptk[1];
-            }
             if (data.dlna_port) document.getElementById('input-dlna-port').value = data.dlna_port;
             if (data.web_port) document.getElementById('input-web-port').value = data.web_port;
             if (data.auto_resume_on_interrupt !== undefined) {
@@ -1173,7 +1159,7 @@
                 text.textContent = `服务运行中 · ${data.renderers_count} 个渲染器正活跃`;
             } else if (!data.has_account) {
                 bar.className = 'status-bar status-stopped';
-                text.textContent = '等待配置小米账号';
+                text.textContent = '未登录小米账号，请查看容器日志扫码授权';
             } else if (!data.mi_did) {
                 bar.className = 'status-bar status-stopped';
                 text.textContent = '已登录，请选择设备';
@@ -1224,7 +1210,7 @@
             const selectedList = selectedDids ? selectedDids.split(',') : [];
 
             if (!devices.length) {
-                container.innerHTML = '<div style="text-align:center; padding:20px; color:var(--text-muted);">未发现任何设备，请检查账号是否配置正确</div>';
+                container.innerHTML = '<div style="text-align:center; padding:20px; color:var(--text-muted);">未发现任何设备，请检查账号登录状态与设备是否在同一账号下</div>';
                 return;
             }
 
@@ -1349,32 +1335,6 @@
             }
         }
 
-        async function loginXiaomi() {
-            const btn = document.getElementById('btn-login');
-            const tip = document.getElementById('tip-account');
-            const uid = document.getElementById('input-userId').value.trim();
-            const token = document.getElementById('input-passToken').value.trim();
-
-            if (!uid || !token) {
-                showTip(tip, '请输入完整的信息', 'error');
-                return;
-            }
-
-            showLoading(btn, true, '正在保存');
-            try {
-                await fetch('/api/setting', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ cookie: `userId=${uid}; passToken=${token}` }),
-                });
-                showLoading(btn, true, '正在同步');
-                setTimeout(() => location.reload(), 3000);
-            } catch (e) {
-                showLoading(btn, true, '正在同步');
-                setTimeout(() => location.reload(), 4000);
-            }
-        }
-
         async function saveExperimental() {
             const btn = document.getElementById('btn-save-experimental');
             const data = {
@@ -1483,10 +1443,55 @@
             } catch { return '外部音频'; }
         }
 
-        // UI Utils
-        function openAccountModal() { document.getElementById('modal-account').classList.add('active'); }
-        function closeAccountModal() { document.getElementById('modal-account').classList.remove('active'); }
+        // ===== Account status (miservice 托管凭证，只读展示) =====
+        function openAccountModal() {
+            renderAccountState();
+            document.getElementById('modal-account').classList.add('active');
+        }
 
+        function closeAccountModal() {
+            document.getElementById('modal-account').classList.remove('active');
+            const tip = document.getElementById('tip-account');
+            if (tip) tip.classList.remove('active');
+        }
+
+        function renderAccountState() {
+            const ok = !!currentSetting.has_account;
+            const title = document.getElementById('account-state-title');
+            const desc = document.getElementById('account-state-desc');
+            const badge = document.getElementById('account-state-badge');
+
+            if (ok) {
+                title.textContent = '已登录';
+                desc.textContent = '凭证有效，可正常获取云端设备列表';
+                badge.textContent = '正常';
+                badge.style.color = 'var(--green)';
+            } else {
+                title.textContent = '未登录 / 凭证失效';
+                desc.textContent = '请查看容器日志获取登录二维码，用米家 App 扫码授权';
+                badge.textContent = '未登录';
+                badge.style.color = 'var(--red)';
+            }
+        }
+
+        async function refreshAccountState() {
+            const btn = document.getElementById('btn-refresh-account');
+            const tip = document.getElementById('tip-account');
+            showLoading(btn, true, '正在刷新');
+            try {
+                const resp = await fetch('/api/setting');
+                currentSetting = await resp.json();
+                updateStatusBar(currentSetting);
+                renderAccountState();
+                showTip(tip, currentSetting.has_account ? '账号状态：已登录' : '账号状态：未登录，请查看容器日志扫码', currentSetting.has_account ? 'success' : 'error');
+            } catch (e) {
+                showTip(tip, '状态获取失败，请稍后重试', 'error');
+            } finally {
+                showLoading(btn, false, '刷新状态');
+            }
+        }
+
+        // UI Utils
         function showTip(el, msg, type, duration = 5000) {
             el.textContent = msg;
             el.className = `tip active tip-${type}`;
