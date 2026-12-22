@@ -109,8 +109,6 @@ def create_web_app(config: Config, app_instance) -> web.Application:
             config.account = data["account"]
         if "password" in data:
             config.password = data["password"]
-        if "cookie" in data:
-            config.cookie = data["cookie"]
         # 更新设备选择
         if "mi_did" in data:
             config.mi_did = data["mi_did"]
