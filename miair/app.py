@@ -43,8 +43,7 @@ class MiAir:
 
     async def get_all_devices(self) -> list[dict]:
         """获取小米账号下所有设备列表"""
-        if not self.config.account and not self.config.cookie:
-            return []
+        # 不再判断 account / cookie，交给 auth 自己处理凭证（扫码缓存也可以正常登录）
         try:
             await self.auth.ensure_login()
             devices = await self.auth.get_device_list()
@@ -59,15 +58,15 @@ class MiAir:
         start_time = time.time()
         while True:
             await asyncio.sleep(60)
-            
+
             # 如果没有开启自动重启，不执行此逻辑
             if not self.config.auto_restart:
                 continue
 
-            # 如果没有配置账号密码，不检查
-            if not self.config.account and not self.config.cookie:
+            # 改成判断 auth 状态，不再看 account / cookie
+            if not self.auth.is_logged_in():
                 continue
-            
+
             uptime = time.time() - start_time
             if uptime < 300:
                 continue
@@ -93,7 +92,7 @@ class MiAir:
         log.info(f"DLNA 端口: {self.config.dlna_port}")
         log.info(f"Web 端口: {self.config.web_port}")
 
-        # 1. 先启动 Web 管理界面 (始终启动)
+        # 1. 先启动 Web 管理界面（始终启动）
         web_app = create_web_app(self.config, self)
         self._web_runner = web.AppRunner(web_app, access_log=None)
         await self._web_runner.setup()
@@ -101,12 +100,14 @@ class MiAir:
         await web_site.start()
         log.info(f"Web 管理界面: http://{self.config.hostname}:{self.config.web_port}")
 
-        # 2. 如果已有账号和设备配置，启动 DLNA 和 AirPlay 服务
-        if (self.config.account or self.config.cookie) and self.config.mi_did:
+        # 2. 登录 + 设备配置都满足才启动 DLNA 和 AirPlay
+        # 先尝试登录，miservice 会加载缓存凭证 / 输出二维码
+        await self.auth.ensure_login()
+        if self.auth.is_logged_in() and self.config.mi_did:
             await self._start_dlna_services()
         else:
-            if not self.config.account and not self.config.cookie:
-                log.info("未配置小米账号，请打开 Web 管理界面进行配置")
+            if not self.auth.is_logged_in():
+                log.info("未登录小米账号，请打开 Web 管理界面查看容器日志扫码授权")
             elif not self.config.mi_did:
                 log.info("未选择音箱设备，请打开 Web 管理界面选择设备")
             log.info(f"请访问 http://{self.config.hostname}:{self.config.web_port} 进行配置")
@@ -114,7 +115,7 @@ class MiAir:
         self._device_check_task = asyncio.create_task(self._periodic_device_check())
 
     async def _start_dlna_services(self):
-        """启动 DLNA 相关服务 (登录、初始化音箱、SSDP、HTTP)"""
+        """启动 DLNA 相关服务（登录、初始化音箱、SSDP、HTTP）"""
         try:
             # 登录小米
             await self.auth.login()
@@ -210,7 +211,7 @@ class MiAir:
             log.error(f"启动 AirPlay 服务失败: {e}")
 
     async def restart_dlna_services(self):
-        """重启 DLNA 服务 (用户通过 Web 修改配置后调用)"""
+        """重启 DLNA 服务（用户通过 Web 修改配置后调用）"""
         # 先停止现有服务
         await self._stop_dlna_services()
         # 关闭并重新初始化 auth，确保账号切换生效
